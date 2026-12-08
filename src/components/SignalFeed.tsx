@@ -74,7 +74,7 @@ export const SignalFeed: React.FC<SignalFeedProps> = ({
                   </span>
                 </div>
                 <span className="mono" style={{ fontSize: 10.5, color: '#22d3ee' }}>
-                  {sig.confidence}% · 1:{sig.riskReward}
+                  {sig.confidence}/100 · 1:{sig.riskReward}
                 </span>
               </div>
 

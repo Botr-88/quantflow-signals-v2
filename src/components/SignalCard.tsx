@@ -50,8 +50,8 @@ export const SignalCard: React.FC<SignalCardProps> = ({
 
         <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ fontSize: 11.5, color: '#94a3b8', lineHeight: 1.45 }}>
-            No random signals. Waiting for strict 5-layer strategy confirmation (VWAP/VP + GEX +
-            ICT Sweep + Delta Divergence + FVG) before issuing a trade.
+            QuantFlow v2 evidence engine: trend, structure, momentum, volume, MTF, liquidity and
+            risk/reward gates. No random signals. NO TRADE is a valid outcome.
           </div>
 
           {evaluation?.checklist.map((item) => (
@@ -95,8 +95,8 @@ export const SignalCard: React.FC<SignalCardProps> = ({
 
   const buildShareText = () => {
     return [
-      `📊 FOREX.COM XAU/USD SIGNAL | ${signal.symbol} (${signal.timeframe})`,
-      `${isBuy ? '🟢 BUY / LONG' : '🔴 SELL / SHORT'} — Status: ${signal.status} | Confidence: ${signal.confidence}% | R:R 1:${signal.riskReward}`,
+      `📊 QUANTFLOW XAU/USD SIGNAL | ${signal.symbol} (${signal.timeframe})`,
+      `${isBuy ? '🟢 BUY / LONG' : '🔴 SELL / SHORT'} — Status: ${signal.status} | Score: ${signal.confidence}/100 | R:R 1:${signal.riskReward}`,
       `⚡ Regime: ${signal.volatilityRegime} VOL | ${signal.gexRegime.replace('_', ' ')}`,
       ``,
       `🎯 Entry: ${fmt(signal.entry)}`,
@@ -216,7 +216,7 @@ export const SignalCard: React.FC<SignalCardProps> = ({
           </span>
         </div>
         <div className="mono" style={{ fontSize: 12, color: '#22d3ee', fontWeight: 700 }}>
-          {signal.confidence}% WIN PROB
+          {signal.confidence}/100 SCORE
         </div>
       </div>
 

@@ -200,7 +200,7 @@ export async function fetchLiveOrSimulatedCandles(
   // 2. Live Binance PAXGUSDT Orderflow + Live Spot XAU/USD Basis Calibration
   try {
     const interval = BINANCE_INTERVAL[timeframe];
-    const url = `https://api.binance.com/api/v3/klines?symbol=${cfg.binanceSymbol}&interval=${interval}&limit=160`;
+    const url = `https://api.binance.com/api/v3/klines?symbol=${cfg.binanceSymbol}&interval=${interval}&limit=1000`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
 

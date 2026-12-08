@@ -33,6 +33,8 @@ import {
   detectIctConcepts,
   generateAdaptiveSignal,
 } from './engine/signalEngine';
+import { evaluateV2 } from './engine/v2Adapter';
+import { applyLiveTick } from './engine/v2/index';
 import { TradingViewChart } from './components/TradingViewChart';
 import { SignalCard } from './components/SignalCard';
 import { AdaptabilityPanel } from './components/AdaptabilityPanel';
@@ -40,6 +42,14 @@ import { OrderflowGexPanel } from './components/OrderflowGexPanel';
 import { SignalFeed } from './components/SignalFeed';
 
 const TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1H', '4H'];
+
+const API_TF: Record<Timeframe, string> = {
+  '1m': '1m',
+  '5m': '5m',
+  '15m': '15m',
+  '1H': '1h',
+  '4H': '4h',
+};
 
 export function App() {
   const [symbol] = ['XAUUSD' as AssetSymbol];
@@ -53,6 +63,7 @@ export function App() {
   const [isLiveBook, setIsLiveBook] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sharedSignals, setSharedSignals] = useState<TradingSignal[]>([]);
+  const [signalHistory, setSignalHistory] = useState<TradingSignal[]>([]);
   const [lockedSignal, setLockedSignal] = useState<TradingSignal | null>(() => {
     try {
       const saved = localStorage.getItem('quantflow_locked_signal_15m');
@@ -108,6 +119,54 @@ export function App() {
     return () => clearInterval(interval);
   }, [timeframe, forcedRegime]);
 
+  // TradingView instant quote: update ONLY the forming candle, never a closed one.
+  useEffect(() => {
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        let price = Number.NaN;
+        // Local server proxies TradingView so the browser does not hit CORS.
+        try {
+          const local = await fetch('/api/quote', { cache: 'no-store' });
+          if (local.ok) {
+            const payload = await local.json();
+            price = Number(payload?.close);
+          }
+        } catch {
+          // Fall through to the direct quote below (works on the Vercel origin).
+        }
+        if (!Number.isFinite(price) || price <= 0) {
+          const response = await fetch(
+            'https://scanner.tradingview.com/symbol?symbol=FOREXCOM%3AXAUUSD&fields=close',
+            { cache: 'no-store' }
+          );
+          if (!response.ok) return;
+          const payload = await response.json();
+          price = Number(payload?.close);
+        }
+        if (!Number.isFinite(price) || price <= 0 || cancelled) return;
+        setCandles((prev) => {
+          if (!prev.length) return prev;
+          const { closed, forming } = applyLiveTick({
+            candles: prev,
+            price,
+            tf: API_TF[timeframe],
+            now: Math.floor(Date.now() / 1000),
+          });
+          return (forming ? [...closed, forming] : closed) as Candle[];
+        });
+      } catch {
+        // Scanner can be rate-limited; the 10s candle refresh remains the fallback.
+      }
+    };
+    poll();
+    const interval = setInterval(poll, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [timeframe]);
+
   const analysis = useMemo(() => {
     if (candles.length === 0) return null;
     const decimals = ASSETS[symbol].decimals;
@@ -133,18 +192,33 @@ export function App() {
       gex.callWall,
       gex.putWall
     );
-    const evaluation = generateAdaptiveSignal(
-      symbol,
-      timeframe,
-      candles,
-      vwapPoints,
-      volumeProfile,
-      gex,
-      liquidityLevels,
-      fvgs,
-      deltaDivergences,
-      volatility
-    );
+    let v2: ReturnType<typeof evaluateV2> | null = null;
+    try {
+      v2 = evaluateV2({
+        symbol,
+        timeframe,
+        candles,
+        forcedRegime,
+        gexRegime: gex.regime,
+      });
+    } catch (error) {
+      console.warn('QuantFlow v2 engine failed; falling back to legacy evaluator.', error);
+    }
+
+    const evaluation =
+      v2?.evaluation ||
+      generateAdaptiveSignal(
+        symbol,
+        timeframe,
+        candles,
+        vwapPoints,
+        volumeProfile,
+        gex,
+        liquidityLevels,
+        fvgs,
+        deltaDivergences,
+        volatility
+      );
 
     return {
       vwapPoints,
@@ -157,7 +231,8 @@ export function App() {
       pillars,
       fallbackLevels,
       evaluation,
-      engineSignal: evaluation.signal,
+      engineSignal: v2?.signal || evaluation.signal,
+      v2: v2?.raw || null,
     };
   }, [candles, timeframe, forcedRegime]);
 
@@ -193,24 +268,15 @@ export function App() {
     const last = candles[candles.length - 1];
 
     setLockedSignal((prev) => {
+      const incoming = analysis.engineSignal;
       let next = prev;
 
-      // Only adopt a new signal if we don't have one for this timeframe yet
+      // v2 behaviour: a new confirmed signal replaces the old one automatically.
+      // No "New Scan" click is required. The previous signal remains in history.
       if (!prev || prev.timeframe !== timeframe) {
-        try {
-          const saved = localStorage.getItem(`quantflow_locked_signal_${timeframe}`);
-          if (saved) {
-            const parsed = JSON.parse(saved) as TradingSignal;
-            if (parsed && parsed.timeframe === timeframe) {
-              next = parsed;
-            }
-          }
-        } catch {
-          // ignore
-        }
-        if (!next || next.timeframe !== timeframe) {
-          next = analysis.engineSignal;
-        }
+        next = incoming || null;
+      } else if (incoming && incoming.id !== prev.id) {
+        next = incoming;
       }
 
       if (!next) return null;
@@ -243,13 +309,28 @@ export function App() {
     });
   }, [analysis, candles, timeframe]);
 
+  // Keep a rolling feed of confirmed v2 signals so the desk can review history.
+  useEffect(() => {
+    const incoming = analysis?.engineSignal;
+    if (!incoming) return;
+    setSignalHistory((prev) => (prev.some((s) => s.id === incoming.id) ? prev : [incoming, ...prev].slice(0, 20)));
+  }, [analysis?.engineSignal?.id]);
+
   const activeSignal = overrideSignal || lockedSignal || analysis?.engineSignal || null;
 
   const allFeedSignals = useMemo(() => {
-    if (!lockedSignal) return sharedSignals;
-    const exists = sharedSignals.some((s) => s.id === lockedSignal.id);
-    return exists ? sharedSignals : [lockedSignal, ...sharedSignals];
-  }, [lockedSignal, sharedSignals]);
+    const merged = [
+      ...signalHistory,
+      ...(lockedSignal ? [lockedSignal] : []),
+      ...sharedSignals,
+    ];
+    const seen = new Set<string>();
+    return merged.filter((signal) => {
+      if (seen.has(signal.id)) return false;
+      seen.add(signal.id);
+      return true;
+    }).slice(0, 30);
+  }, [signalHistory, lockedSignal, sharedSignals]);
 
   const toggleOverlay = (key: keyof ChartOverlays) => {
     setOverlays((prev) => ({ ...prev, [key]: !prev[key] }));
