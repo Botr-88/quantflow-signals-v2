@@ -41,10 +41,12 @@ function engineFor(timeframe: Timeframe) {
   const engine = createEngine({
     timeframe: apiTf,
     style,
-    minScore: 70,
-    minRR: 2,
-    minConfluences: 3,
-    mtf: { entry: [apiTf], confirm, trend, bias },
+    minScore: 55,
+    minRR: 1.3,
+    minConfluences: 1,
+    cooldownBars: 2,
+    mtf: { entry: [apiTf], confirm, trend, bias, conflictThreshold: 60 },
+    risk: { minStopDistanceAtr: 0.3, maxStopDistanceAtr: 4 },
     data: { minBars: 80 },
   });
   engines.set(apiTf, engine);
@@ -122,6 +124,42 @@ function mapSignal(
   };
 }
 
+function mapPreview(raw: any, context: {
+  symbol: AssetSymbol;
+  timeframe: Timeframe;
+  forcedRegime?: VolatilityRegime;
+  gexRegime: 'POSITIVE_GEX' | 'NEGATIVE_GEX';
+}): TradingSignal {
+  const direction = raw.direction as 'BUY' | 'SELL';
+  const plan = raw.plan;
+  const score = Number(raw.score?.score ?? 0);
+  return {
+    id: `preview-${context.symbol}-${context.timeframe}-${raw.strategy}-${Math.floor(Date.now() / 1000)}`,
+    symbol: context.symbol,
+    timeframe: context.timeframe,
+    direction,
+    timestamp: Date.now(),
+    triggerTime: Math.floor(Date.now() / 1000),
+    entry: plan.entry,
+    breakeven: plan.entry,
+    breakevenTrigger: plan.management?.bePrice ?? plan.entry,
+    stopLoss: plan.stop,
+    tp1: plan.targets.tp1,
+    tp2: plan.targets.tp2,
+    tp3: plan.targets.tp3,
+    riskReward: plan.rr,
+    confidence: Math.round(score),
+    volatilityRegime: context.forcedRegime || 'NORMAL',
+    gexRegime: context.gexRegime,
+    confluences: [...(raw.setup?.confluences || []), 'INTRABAR PREVIEW — not confirmed'],
+    thesis: `${direction} ${context.symbol} ${context.timeframe} · PREVIEW (${raw.strategy}) · score ${score.toFixed(1)}. ${raw.warning || 'Unconfirmed until the candle closes.'}`,
+    status: 'ACTIVE',
+    author: 'QuantFlow v2 Preview',
+    isLiveEngine: true,
+    isPreview: true,
+  };
+}
+
 function buildChecklist(raw: V2Result): ConfirmationItem[] {
   const checklist: ConfirmationItem[] = [];
   for (const gate of raw.score?.gates || []) {
@@ -165,6 +203,7 @@ function buildChecklist(raw: V2Result): ConfirmationItem[] {
 export interface V2Evaluation {
   evaluation: SignalEvaluation;
   signal: TradingSignal | null;
+  preview: TradingSignal | null;
   raw: V2Result;
 }
 
@@ -195,15 +234,18 @@ export function evaluateV2(input: {
   const signal = raw.signal
     ? mapSignal(raw.signal, { symbol, timeframe, forcedRegime, gexRegime })
     : null;
+  const preview = raw.preview && !raw.signal
+    ? mapPreview(raw.preview, { symbol, timeframe, forcedRegime, gexRegime })
+    : null;
 
   const score = Number(raw.score?.score ?? raw.candidates?.[0]?.score ?? 0);
   const evaluation: SignalEvaluation = {
-    signal,
+    signal: signal || preview,
     score,
-    requiredScore: 70,
+    requiredScore: 55,
     bias: raw.action !== 'NO_TRADE' ? (raw.action as 'BUY' | 'SELL') : raw.preview?.direction || 'NEUTRAL',
     checklist: buildChecklist(raw),
   };
 
-  return { evaluation, signal, raw };
+  return { evaluation, signal, preview, raw };
 }

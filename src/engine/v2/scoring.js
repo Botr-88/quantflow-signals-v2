@@ -256,7 +256,7 @@ export function scoreSetup(setup, plan, ctx) {
 
   score = clamp(score, 0, 100);
   const grade =
-    score >= 90 ? 'EXCEPTIONAL' : score >= 80 ? 'STRONG' : score >= 70 ? 'MODERATE' : score >= 60 ? 'WATCHLIST' : 'NO_TRADE';
+    score >= 85 ? 'EXCEPTIONAL' : score >= 75 ? 'STRONG' : score >= 65 ? 'MODERATE' : score >= 55 ? 'WATCHLIST' : 'NO_TRADE';
 
   const gates = [];
   const gate = (name, passed, detail) => gates.push({ name, passed, detail });
@@ -305,10 +305,10 @@ export function scoreSetup(setup, plan, ctx) {
 }
 
 export function gradeForScore(score) {
-  if (score >= 90) return 'EXCEPTIONAL';
-  if (score >= 80) return 'STRONG';
-  if (score >= 70) return 'MODERATE';
-  if (score >= 60) return 'WATCHLIST';
+  if (score >= 85) return 'EXCEPTIONAL';
+  if (score >= 75) return 'STRONG';
+  if (score >= 65) return 'MODERATE';
+  if (score >= 55) return 'WATCHLIST';
   return 'NO_TRADE';
 }
 

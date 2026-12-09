@@ -46,7 +46,7 @@ export const ForexComTradingViewWidget: React.FC<ForexComTradingViewWidgetProps>
       gridColor: 'rgba(30, 41, 59, 0.45)',
       allow_symbol_change: false,
       calendar: false,
-      studies: ['STD;VWAP'],
+      studies: ['STD;VWAP', 'STD;Volume', 'STD;RSI', 'STD;MACD'],
       support_host: 'https://www.tradingview.com',
     });
 

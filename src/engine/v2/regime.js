@@ -115,7 +115,7 @@ function trendDirection(snapshot, structure, config) {
     reasons.push('Structure printing lower highs and lower lows');
   }
 
-  const direction = score >= 25 ? 'UP' : score <= -25 ? 'DOWN' : 'FLAT';
+  const direction = score >= 12 ? 'UP' : score <= -12 ? 'DOWN' : 'FLAT';
   return { direction, score: clamp(score, -100, 100), reasons };
 }
 

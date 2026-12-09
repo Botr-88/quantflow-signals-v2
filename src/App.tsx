@@ -36,6 +36,7 @@ import {
 import { evaluateV2 } from './engine/v2Adapter';
 import { applyLiveTick } from './engine/v2/index';
 import { TradingViewChart } from './components/TradingViewChart';
+import { ForexComTradingViewWidget } from './components/ForexComTradingViewWidget';
 import { SignalCard } from './components/SignalCard';
 import { AdaptabilityPanel } from './components/AdaptabilityPanel';
 import { OrderflowGexPanel } from './components/OrderflowGexPanel';
@@ -73,6 +74,7 @@ export function App() {
     }
   });
   const [overrideSignal, setOverrideSignal] = useState<TradingSignal | null>(null);
+  const [chartMode, setChartMode] = useState<'tradingview' | 'quantflow'>('tradingview');
 
   const [overlays, setOverlays] = useState<ChartOverlays>({
     vwap: true,
@@ -232,6 +234,7 @@ export function App() {
       fallbackLevels,
       evaluation,
       engineSignal: v2?.signal || evaluation.signal,
+      previewSignal: v2?.preview || null,
       v2: v2?.raw || null,
     };
   }, [candles, timeframe, forcedRegime]);
@@ -300,6 +303,16 @@ export function App() {
         }
       }
 
+      // Clear a finished signal so the card frees up for the next setup.
+      if (next.status === 'STOPPED' || next.status === 'TP2_HIT') {
+        try {
+          localStorage.removeItem(`quantflow_locked_signal_${timeframe}`);
+        } catch {
+          // ignore
+        }
+        return null;
+      }
+
       try {
         localStorage.setItem(`quantflow_locked_signal_${timeframe}`, JSON.stringify(next));
       } catch {
@@ -316,7 +329,8 @@ export function App() {
     setSignalHistory((prev) => (prev.some((s) => s.id === incoming.id) ? prev : [incoming, ...prev].slice(0, 20)));
   }, [analysis?.engineSignal?.id]);
 
-  const activeSignal = overrideSignal || lockedSignal || analysis?.engineSignal || null;
+  const activeSignal =
+    overrideSignal || lockedSignal || analysis?.engineSignal || analysis?.previewSignal || null;
 
   const allFeedSignals = useMemo(() => {
     const merged = [
@@ -401,12 +415,31 @@ export function App() {
                 className={`pill-btn ${timeframe === tf ? 'active' : ''}`}
                 onClick={() => {
                   setOverrideSignal(null);
+                  setCandles([]);
                   setTimeframe(tf);
                 }}
               >
                 {tf}
               </button>
             ))}
+          </div>
+
+          <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
+            <span style={{ fontSize: 10.5, color: '#64748b', marginRight: 2 }}>CHART:</span>
+            <button
+              className={`pill-btn ${chartMode === 'tradingview' ? 'active' : ''}`}
+              style={{ padding: '3px 8px', fontSize: 11 }}
+              onClick={() => setChartMode('tradingview')}
+            >
+              TradingView
+            </button>
+            <button
+              className={`pill-btn ${chartMode === 'quantflow' ? 'active' : ''}`}
+              style={{ padding: '3px 8px', fontSize: 11 }}
+              onClick={() => setChartMode('quantflow')}
+            >
+              QuantFlow
+            </button>
           </div>
 
           <span
@@ -523,20 +556,24 @@ export function App() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className="panel">
             {analysis ? (
-              <TradingViewChart
-                symbol={symbol}
-                timeframe={timeframe}
-                candles={candles}
-                vwapPoints={analysis.vwapPoints}
-                volumeProfile={analysis.volumeProfile}
-                gex={analysis.gex}
-                liquidityLevels={analysis.liquidityLevels}
-                fvgs={analysis.fvgs}
-                deltaDivergences={analysis.deltaDivergences}
-                deepchartLevels={deepchartLevels}
-                activeSignal={activeSignal}
-                overlays={overlays}
-              />
+              chartMode === 'tradingview' ? (
+                <ForexComTradingViewWidget timeframe={timeframe} />
+              ) : (
+                <TradingViewChart
+                  symbol={symbol}
+                  timeframe={timeframe}
+                  candles={candles}
+                  vwapPoints={analysis.vwapPoints}
+                  volumeProfile={analysis.volumeProfile}
+                  gex={analysis.gex}
+                  liquidityLevels={analysis.liquidityLevels}
+                  fvgs={analysis.fvgs}
+                  deltaDivergences={analysis.deltaDivergences}
+                  deepchartLevels={deepchartLevels}
+                  activeSignal={activeSignal}
+                  overlays={overlays}
+                />
+              )
             ) : (
               <div
                 style={{

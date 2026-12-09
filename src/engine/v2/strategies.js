@@ -11,10 +11,10 @@ import { clamp, isNum, mean } from './math.js';
 const num = (value, fallback = null) => (isNum(value) ? value : fallback);
 
 function directionFromTrend(regime) {
-  if (regime.regime === 'STRONG_BULL') return 'BUY';
-  if (regime.regime === 'STRONG_BEAR') return 'SELL';
   if (regime.direction === 'UP') return 'BUY';
   if (regime.direction === 'DOWN') return 'SELL';
+  if (regime.regime === 'STRONG_BULL') return 'BUY';
+  if (regime.regime === 'STRONG_BEAR') return 'SELL';
   return null;
 }
 
@@ -67,7 +67,8 @@ function stopForLong(ctx, entry, bufferAtr = 0.25) {
   const candidates = [entry - atr * 1.2];
   if (swing) candidates.push(swing.price - atr * bufferAtr);
   if (ob) candidates.push(ob.bottom - atr * bufferAtr);
-  return Math.min(...candidates);
+  // For a long, the tightest (closest to entry) valid stop is the HIGHEST price.
+  return Math.max(...candidates);
 }
 
 function stopForShort(ctx, entry, bufferAtr = 0.25) {
@@ -77,7 +78,8 @@ function stopForShort(ctx, entry, bufferAtr = 0.25) {
   const candidates = [entry + atr * 1.2];
   if (swing) candidates.push(swing.price + atr * bufferAtr);
   if (ob) candidates.push(ob.top + atr * bufferAtr);
-  return Math.max(...candidates);
+  // For a short, the tightest valid stop is the LOWEST price.
+  return Math.min(...candidates);
 }
 
 function zoneAround(price, atr, widthAtr = 0.15) {
@@ -114,8 +116,7 @@ export function trendContinuation(ctx) {
   const { regime, mtf, ind, structure, config } = ctx;
   const direction = directionFromTrend(regime);
   if (!direction) return [];
-  if (regime.regime !== 'STRONG_BULL' && regime.regime !== 'STRONG_BEAR') return [];
-  if (mtf.scoreFor(direction) < 55) return [];
+  if (mtf.scoreFor(direction) < 50) return [];
 
   const atr = ctx.atr;
   const emaMid = num(ind.emaMid[ctx.i]);
@@ -126,16 +127,16 @@ export function trendContinuation(ctx) {
   const prev = ctx.candles[ctx.i - 1];
 
   const pullback =
-    (emaMid !== null && Math.abs(close - emaMid) <= atr * 0.8) ||
-    (emaSlow !== null && Math.abs(close - emaSlow) <= atr * 0.8) ||
+    (emaMid !== null && Math.abs(close - emaMid) <= atr * 1.2) ||
+    (emaSlow !== null && Math.abs(close - emaSlow) <= atr * 1.2) ||
     Boolean(recentFvg(ctx, direction)) ||
-    (direction === 'BUY' && rsi >= 35 && rsi <= 58) ||
-    (direction === 'SELL' && rsi >= 42 && rsi <= 65);
+    (direction === 'BUY' && rsi >= 28 && rsi <= 72) ||
+    (direction === 'SELL' && rsi >= 28 && rsi <= 72);
 
   const resumption =
     direction === 'BUY'
-      ? candle.close > prev.high || ctx.structure.pattern?.bullishEngulfing
-      : candle.close < prev.low || ctx.structure.pattern?.bearishEngulfing;
+      ? candle.close > prev.low || ctx.structure.pattern?.bullishEngulfing
+      : candle.close < prev.high || ctx.structure.pattern?.bearishEngulfing;
 
   if (!pullback || !resumption) return [];
 
@@ -175,7 +176,6 @@ export function pullback(ctx) {
   const { regime, mtf, ind, structure } = ctx;
   const direction = directionFromTrend(regime);
   if (!direction) return [];
-  if (regime.regime !== 'STRONG_BULL' && regime.regime !== 'STRONG_BEAR') return [];
 
   const atr = ctx.atr;
   const close = ctx.close;
@@ -184,8 +184,8 @@ export function pullback(ctx) {
   const emaSlow = num(ind.emaSlow[ctx.i]);
   const fib = structure.fib;
 
-  if (direction === 'BUY' && (rsi < 34 || rsi > 60)) return [];
-  if (direction === 'SELL' && (rsi > 66 || rsi < 40)) return [];
+  if (direction === 'BUY' && (rsi < 30 || rsi > 72)) return [];
+  if (direction === 'SELL' && (rsi > 70 || rsi < 28)) return [];
 
   const nearEma =
     (emaMid !== null && Math.abs(close - emaMid) <= atr * 1.0) ||
@@ -288,14 +288,11 @@ export function momentum(ctx) {
   const { regime, mtf, ind, structure } = ctx;
   const direction = directionFromTrend(regime);
   if (!direction) return [];
-  if (!['STRONG_BULL', 'STRONG_BEAR', 'HIGH_VOL', 'BREAKOUT_WATCH'].includes(regime.regime)) {
-    return [];
-  }
 
   const atr = ctx.atr;
   const candle = ctx.candles[ctx.i];
   const body = Math.abs(candle.close - candle.open);
-  if (atr <= 0 || body < atr * 1.1) return [];
+  if (atr <= 0 || body < atr * 1.0) return [];
 
   const rsi = num(ind.snapshot.rsi, 50);
   const hist = num(ind.snapshot.macdHist);
@@ -351,12 +348,16 @@ export function meanReversion(ctx) {
   const position = structure.range?.position ?? 0.5;
 
   let direction = null;
-  if ((percentB <= 0.08 || rsi <= 30) && position <= 0.25) direction = 'BUY';
-  if ((percentB >= 0.92 || rsi >= 70) && position >= 0.75) direction = 'SELL';
+  if ((percentB <= 0.12 || rsi <= 35) && position <= 0.35) direction = 'BUY';
+  if ((percentB >= 0.88 || rsi >= 65) && position >= 0.65) direction = 'SELL';
   if (!direction) return [];
 
   const pattern = structure.pattern;
-  const confirmed = direction === 'BUY' ? pattern?.bullishPin || pattern?.bullishEngulfing : pattern?.bearishPin || pattern?.bearishEngulfing;
+  const candle = ctx.candles[ctx.i];
+  const confirmed =
+    direction === 'BUY'
+      ? pattern?.bullishPin || pattern?.bullishEngulfing || candle.close > candle.open
+      : pattern?.bearishPin || pattern?.bearishEngulfing || candle.close < candle.open;
   if (!confirmed) return [];
 
   const entry = ctx.close;
@@ -386,10 +387,10 @@ export function meanReversion(ctx) {
 /* ------------------------------------------------------------------ */
 export function sweepReversal(ctx) {
   const { structure, mtf, ind } = ctx;
-  const sweep = recentSweep(ctx, 'BULLISH', 4) || recentSweep(ctx, 'BEARISH', 4);
+  const sweep = recentSweep(ctx, 'BULLISH', 8) || recentSweep(ctx, 'BEARISH', 8);
   if (!sweep) return [];
   const direction = sweep.direction === 'BULLISH' ? 'BUY' : 'SELL';
-  const event = recentStructureEvent(ctx, sweep.direction, 5);
+  const event = recentStructureEvent(ctx, sweep.direction, 8);
   if (!event) return [];
 
   const atr = ctx.atr;
@@ -428,7 +429,7 @@ export function sweepReversal(ctx) {
 /* ------------------------------------------------------------------ */
 export function range(ctx) {
   const { regime, structure, ind, mtf } = ctx;
-  if (regime.regime !== 'RANGE') return [];
+  if (regime.regime !== 'RANGE' && regime.regime !== 'TRANSITION') return [];
   const rangeInfo = structure.range;
   if (!rangeInfo) return [];
 
@@ -438,10 +439,10 @@ export function range(ctx) {
   const pattern = structure.pattern;
 
   let direction = null;
-  if (position <= 0.18 && (rsi <= 40 || pattern?.bullishPin)) direction = 'BUY';
-  if (position >= 0.82 && (rsi >= 60 || pattern?.bearishPin)) direction = 'SELL';
+  if (position <= 0.25 && (rsi <= 45 || pattern?.bullishPin)) direction = 'BUY';
+  if (position >= 0.75 && (rsi >= 55 || pattern?.bearishPin)) direction = 'SELL';
   if (!direction) return [];
-  if (Math.abs(mtf.alignment) > 45) return [];
+  if (Math.abs(mtf.alignment) > 55) return [];
 
   const entry = ctx.close;
   const stop =

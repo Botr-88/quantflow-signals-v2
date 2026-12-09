@@ -152,6 +152,7 @@ export interface TradingSignal {
   status: SignalStatus;
   author: string;
   isLiveEngine?: boolean;
+  isPreview?: boolean;
 }
 
 export interface ConfirmationItem {

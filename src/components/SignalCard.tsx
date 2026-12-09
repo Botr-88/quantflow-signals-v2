@@ -190,6 +190,18 @@ export const SignalCard: React.FC<SignalCardProps> = ({
           >
             {signal.volatilityRegime} VOL
           </span>
+          {signal.isPreview && (
+            <span
+              className="badge"
+              style={{
+                background: 'rgba(167, 139, 250, 0.2)',
+                color: '#a78bfa',
+                border: '1px solid rgba(167, 139, 250, 0.45)',
+              }}
+            >
+              PREVIEW
+            </span>
+          )}
           <span
             className="badge"
             style={{
